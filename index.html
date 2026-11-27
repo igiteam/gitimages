@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Repo Image Gallery</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fff; --fg: #111; --bar-bg: #f5f5f5; --border: #ddd;
+    --input-bg: #fff; --btn-bg: #fff; --btn-hover: #eee; --status: #666;
+    --grid-gap: 12px; --card-bg: #fafafa; --card-border: #e0e0e0;
+    --shadow: 0 1px 4px rgba(0,0,0,0.06);
+    --placeholder-bg: #f0f0f0; --placeholder-fg: #aaa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --bar-bg: #161b22; --border: #30363d;
+      --input-bg: #0d1117; --btn-bg: #21262d; --btn-hover: #30363d; --status: #8b949e;
+      --card-bg: #161b22; --card-border: #30363d; --shadow: 0 1px 4px rgba(0,0,0,0.4);
+      --placeholder-bg: #21262d; --placeholder-fg: #6e7681;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px; line-height: 1.4; background: var(--bg); color: var(--fg); }
+  #bar { position: sticky; top: 0; z-index: 10; background: var(--bar-bg);
+    border-bottom: 1px solid var(--border); padding: 8px 12px; display: flex;
+    gap: 8px; align-items: center; flex-wrap: wrap; }
+  #bar input { font: inherit; padding: 5px 8px; border: 1px solid var(--border);
+    border-radius: 4px; background: var(--input-bg); color: var(--fg);
+    flex: 1 1 320px; min-width: 200px; }
+  #bar input:focus { outline: 2px solid #238636; outline-offset: -1px; border-color: #238636; }
+  #bar button { font: inherit; padding: 5px 14px; border: 1px solid var(--border);
+    background: var(--btn-bg); color: var(--fg); cursor: pointer; border-radius: 4px;
+    white-space: nowrap; }
+  #bar button:hover { background: var(--btn-hover); }
+  #bar button:disabled { opacity: 0.45; cursor: default; background: var(--btn-bg); }
+  #status { padding: 8px 12px; color: var(--status); font-size: 12px; min-height: 1.6em; }
+  #status.error { color: #cf222e; }
+  #status.info { color: var(--status); }
+  #grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--grid-gap);
+    padding: 0 12px 48px; max-width: 1600px; margin: 0 auto; align-items: start; }
+  @media (max-width: 900px) { #grid { grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 0 8px 40px; } }
+  @media (max-width: 600px) { #grid { grid-template-columns: repeat(2, 1fr); gap: 8px; } }
+  @media (max-width: 380px) { #grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card-bg); border: 1px solid var(--card-border);
+    border-radius: 6px; overflow: hidden; box-shadow: var(--shadow);
+    display: flex; flex-direction: column; transition: border-color 0.15s; }
+  .card:hover { border-color: #58a6ff; }
+  .img-wrap { position: relative; width: 100%; aspect-ratio: 1 / 1;
+    background: var(--placeholder-bg); display: flex; align-items: center;
+    justify-content: center; overflow: hidden; }
+  .img-wrap img, .img-wrap svg { width: 100%; height: 100%; object-fit: contain;
+    display: block; transition: opacity 0.2s; }
+  .img-wrap .broken-icon { font-size: 32px; color: var(--placeholder-fg); user-select: none; }
+  .img-wrap .loading-shimmer { position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent 0%, var(--card-border) 50%, transparent 100%);
+    background-size: 200% 100%; animation: shimmer 1.4s infinite; opacity: 0.5; }
+  @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+  .caption { padding: 6px 8px; font-size: 11px; line-height: 1.35;
+    word-break: break-all; color: var(--fg); border-top: 1px solid var(--card-border);
+    display: flex; align-items: flex-start; gap: 6px; }
+  .caption .name { flex: 1; overflow: hidden; text-overflow: ellipsis;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .caption .badge { flex: 0 0 auto; font-size: 10px; padding: 1px 5px;
+    border-radius: 3px; background: #23863622; color: #238636; border: 1px solid #23863644; }
+  @media (prefers-color-scheme: dark) {
+    .caption .badge { background: #23863633; color: #3fb950; border-color: #23863666; }
+  }
+  #empty { display: none; text-align: center; padding: 60px 20px;
+    color: var(--status); font-size: 14px; }
+  #empty.visible { display: block; }
+  #empty .hint { margin-top: 10px; font-size: 12px; opacity: 0.8; }
+</style>
+</head>
+<body>
+
+<div id="bar">
+  <input id="url" type="text" placeholder="GitHub repo or folder URL (…/tree/main/path)" />
+  <button id="load">Load</button>
+  <button id="refresh" disabled>Refresh</button>
+</div>
+<div id="status"></div>
+<div id="empty">
+  <div>No images found.</div>
+  <div class="hint">Paste a GitHub repo or folder URL. Images in all subfolders are found recursively (jpg, png, gif, webp, svg, bmp, avif, ico, tiff, …).</div>
+</div>
+<div id="grid"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const API = "https://api.github.com";
+  const RAW = "https://raw.githubusercontent.com/";
+
+  // Broad image extension set (svgz kept; will fall back to raw if gzipped)
+  const IMAGE_EXTENSIONS = /\.(jpe?g|jfif|pjpeg|pjp|png|apng|gif|webp|svgz?|bmp|avif|ico|cur|tiff?|jxl|heic|heif)$/i;
+  const SVG_EXTENSIONS = /\.svgz?$/i;
+
+  // Skip huge vendor/ignored trees for speed & rate limits.
+  // Adjust if you need images from these dirs.
+  const SKIP_DIR_RE = /(^|\/)(\.git|node_modules|\.github|vendor|dist|build|out|\.venv|__pycache__)(\/|$)/i;
+  const MAX_DEPTH = 12;
+
+  const urlEl = document.getElementById("url");
+  const loadBtn = document.getElementById("load");
+  const refreshBtn = document.getElementById("refresh");
+  const statusEl = document.getElementById("status");
+  const gridEl = document.getElementById("grid");
+  const emptyEl = document.getElementById("empty");
+
+  let repoInfo = null; // { owner, repo, branch, folderPath }
+  let abortController = null;
+
+  function setStatus(msg, isError) {
+    statusEl.textContent = msg || "";
+    statusEl.className = isError ? "error" : "info";
+  }
+  function clearGrid() {
+    // cleanup blob urls from previous render
+    Array.prototype.forEach.call(gridEl.children, function (c) {
+      if (c._cleanup) c._cleanup();
+    });
+    gridEl.innerHTML = "";
+    emptyEl.classList.remove("visible");
+  }
+
+  // ---------- Browser URL sync ----------
+  function updateBrowserUrl(githubUrl, push) {
+    try {
+      const params = new URLSearchParams(location.search);
+      params.set("url", githubUrl);
+      const newUrl = location.pathname + "?" + params.toString() + location.hash;
+      if (push) history.pushState({ url: githubUrl }, "", newUrl);
+      else history.replaceState({ url: githubUrl }, "", newUrl);
+    } catch (e) {}
+  }
+  function canonicalGithubUrl() {
+    if (!repoInfo) return null;
+    const p = repoInfo.folderPath;
+    return "https://github.com/" + repoInfo.owner + "/" + repoInfo.repo +
+      "/tree/" + repoInfo.branch + (p ? "/" + p : "");
+  }
+
+  // ---------- URL parsing ----------
+  function parseInput(input) {
+    input = (input || "").trim();
+    if (!input) return null;
+    if (!/^https?:\/\//i.test(input)) {
+      const parts = input.split("/").filter(Boolean);
+      if (parts.length < 2) return null;
+      return {
+        owner: parts[0],
+        repo: parts[1].replace(/\.git$/, ""),
+        branch: null,
+        folderPath: parts.slice(2).join("/"),
+      };
+    }
+    let u;
+    try { u = new URL(input); } catch (e) { return null; }
+    if (!/github\.com$/i.test(u.hostname)) return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length < 2) return null;
+    const owner = parts[0];
+    const repo = parts[1].replace(/\.git$/, "");
+    if (parts[2] === "tree" && parts.length >= 4) {
+      return { owner, repo, branch: parts[3], folderPath: parts.slice(4).join("/"),
+        _branchCandidates: parts.slice(3) };
+    }
+    if (parts[2] === "blob") {
+      return { owner, repo, branch: null, folderPath: "" };
+    }
+    return { owner, repo, branch: null, folderPath: "" };
+  }
+
+  // ---------- GitHub API ----------
+  async function ghFetch(url, signal) {
+    const res = await fetch(url, {
+      headers: { Accept: "application/vnd.github+json" },
+      signal,
+    });
+    if (res.status === 404) throw new Error("Not found");
+    if (res.status === 403) throw new Error("GitHub API rate limit hit. Wait a bit and retry.");
+    if (!res.ok) throw new Error("GitHub API " + res.status + " " + res.statusText);
+    return res.json();
+  }
+
+  async function fetchRepoInfo(owner, repo, signal) {
+    const info = await ghFetch(API + "/repos/" + owner + "/" + repo, signal);
+    return { owner: info.owner.login, repo: info.name, branch: info.default_branch };
+  }
+
+  // Use the git/trees API with recursive=1 — one request returns the WHOLE tree.
+  // This is far better than walking /contents recursively (rate limits + speed).
+  async function fetchTreeRecursive(owner, repo, branch, signal) {
+    // Resolve the branch to a tree SHA via git/refs, then fetch the tree.
+    // /git/trees/{ref}?recursive=1 also accepts a branch name directly.
+    const url = API + "/repos/" + owner + "/" + repo +
+      "/git/trees/" + encodeURIComponent(branch) + "?recursive=1";
+    const data = await ghFetch(url, signal);
+    if (!data || !Array.isArray(data.tree)) {
+      throw new Error("Unexpected tree response");
+    }
+    if (data.truncated) {
+      // Large repo — tree was truncated. Still usable; just a heads-up.
+      console.warn("GitHub tree response was truncated; some files may be missing.");
+    }
+    return data.tree; // [{ path, type: "blob"|"tree", ... }]
+  }
+
+  function isImagePath(path) {
+    const name = path.split("/").pop() || "";
+    return IMAGE_EXTENSIONS.test(name);
+  }
+  function isSvgPath(path) {
+    const name = path.split("/").pop() || "";
+    return SVG_EXTENSIONS.test(name);
+  }
+  function rawUrlFor(path) {
+    return RAW + repoInfo.owner + "/" + repoInfo.repo + "/" + repoInfo.branch + "/" +
+      path.split("/").map(encodeURIComponent).join("/");
+  }
+
+  // ---------- SVG loading (raw.githubusercontent serves text/plain) ----------
+  async function loadSvgAsBlobUrl(rawUrl, signal) {
+    try {
+      const res = await fetch(rawUrl, { cache: "no-cache", signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const text = await res.text();
+      if (!text || text.indexOf("<svg") === -1) throw new Error("Not SVG");
+      return URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+    } catch (e) {
+      if (e.name === "AbortError") throw e;
+      return null;
+    }
+  }
+
+  // ---------- Rendering ----------
+  function renderImages(images) {
+    clearGrid();
+    if (!images.length) { emptyEl.classList.add("visible"); return; }
+
+    const fragment = document.createDocumentFragment();
+
+    images.forEach(function (img) {
+      const card = document.createElement("div");
+      card.className = "card";
+
+      const wrap = document.createElement("div");
+      wrap.className = "img-wrap";
+
+      const shimmer = document.createElement("div");
+      shimmer.className = "loading-shimmer";
+      wrap.appendChild(shimmer);
+
+      const imgEl = document.createElement("img");
+      imgEl.alt = img.name;
+      imgEl.loading = "lazy";
+      imgEl.decoding = "async";
+      imgEl.referrerPolicy = "no-referrer";
+      imgEl.style.opacity = "0";
+      imgEl.style.transition = "opacity 0.25s";
+
+      let objectUrlToRevoke = null;
+      let retriedSvg = false;
+
+      function showBroken() {
+        shimmer.remove();
+        wrap.innerHTML = "";
+        const icon = document.createElement("span");
+        icon.className = "broken-icon";
+        icon.textContent = "🖼️";
+        icon.title = "Failed to load — click to open raw: " + img.rawUrl;
+        wrap.appendChild(icon);
+      }
+
+      imgEl.addEventListener("load", function () {
+        shimmer.remove();
+        imgEl.style.opacity = "1";
+      });
+      imgEl.addEventListener("error", function () {
+        if (!retriedSvg && isSvgPath(img.path)) {
+          retriedSvg = true;
+          loadSvgAsBlobUrl(img.rawUrl).then(function (blobUrl) {
+            if (blobUrl) { objectUrlToRevoke = blobUrl; imgEl.src = blobUrl; }
+            else showBroken();
+          }).catch(showBroken);
+        } else {
+          showBroken();
+        }
+      });
+
+      if (isSvgPath(img.path)) {
+        loadSvgAsBlobUrl(img.rawUrl).then(function (blobUrl) {
+          if (blobUrl) { objectUrlToRevoke = blobUrl; imgEl.src = blobUrl; }
+          else imgEl.src = img.rawUrl;
+        }).catch(function () { imgEl.src = img.rawUrl; });
+      } else {
+        imgEl.src = img.rawUrl;
+      }
+
+      wrap.appendChild(imgEl);
+
+      wrap.style.cursor = "pointer";
+      wrap.addEventListener("click", function () {
+        window.open(img.rawUrl, "_blank", "noopener,noreferrer");
+      });
+      wrap.title = img.path;
+
+      card._cleanup = function () {
+        if (objectUrlToRevoke) { URL.revokeObjectURL(objectUrlToRevoke); objectUrlToRevoke = null; }
+      };
+
+      const caption = document.createElement("div");
+      caption.className = "caption";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "name";
+      nameSpan.textContent = img.name;
+      nameSpan.title = img.path;
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = isSvgPath(img.path) ? "SVG" : "IMG";
+      caption.appendChild(nameSpan);
+      caption.appendChild(badge);
+
+      card.appendChild(wrap);
+      card.appendChild(caption);
+      fragment.appendChild(card);
+    });
+
+    gridEl.appendChild(fragment);
+  }
+
+  // ---------- Main load ----------
+  async function loadGallery(input, opts) {
+    opts = opts || {};
+    if (abortController) { abortController.abort(); abortController = null; }
+
+    const parsed = parseInput(input);
+    if (!parsed) {
+      setStatus("Enter a GitHub URL or owner/repo/path", true);
+      clearGrid(); repoInfo = null; refreshBtn.disabled = true;
+      return;
+    }
+
+    abortController = new AbortController();
+    const signal = abortController.signal;
+
+    setStatus("Loading…");
+    clearGrid();
+    refreshBtn.disabled = true;
+    loadBtn.disabled = true;
+
+    try {
+      let info;
+      try { info = await fetchRepoInfo(parsed.owner, parsed.repo, signal); }
+      catch (e) {
+        throw new Error("Cannot load repo " + parsed.owner + "/" + parsed.repo + " — " + e.message);
+      }
+
+      // Resolve branch/path. Branch may contain slashes; try longest prefix
+      // that yields a valid tree.
+      let branch = parsed.branch || info.branch;
+      let folderPath = parsed.folderPath;
+      let tree = null;
+
+      if (parsed._branchCandidates && parsed._branchCandidates.length > 0) {
+        let lastErr = null;
+        for (let i = 1; i <= parsed._branchCandidates.length; i++) {
+          const testBranch = parsed._branchCandidates.slice(0, i).join("/");
+          try {
+            tree = await fetchTreeRecursive(info.owner, info.repo, testBranch, signal);
+            branch = testBranch;
+            folderPath = parsed._branchCandidates.slice(i).join("/");
+            lastErr = null;
+            break;
+          } catch (e) {
+            if (e.name === "AbortError") throw e;
+            lastErr = e;
+          }
+        }
+        if (lastErr) throw lastErr;
+      } else {
+        tree = await fetchTreeRecursive(info.owner, info.repo, branch, signal);
+      }
+
+      repoInfo = { owner: info.owner, repo: info.repo, branch: branch, folderPath: folderPath };
+      document.title = info.repo + (folderPath ? " / " + folderPath.split("/").pop() : "");
+      updateBrowserUrl(canonicalGithubUrl(), opts.push === true);
+
+      if (signal.aborted) return;
+
+      // Filter tree to image blobs under folderPath (recursively), skipping ignored dirs.
+      const prefix = folderPath ? folderPath.replace(/\/+$/, "") + "/" : "";
+      const images = [];
+      for (const node of tree) {
+        if (node.type !== "blob") continue;
+        if (prefix && node.path.indexOf(prefix) !== 0) continue;
+        const rel = prefix ? node.path.slice(prefix.length) : node.path;
+        if (!rel) continue;
+        if (SKIP_DIR_RE.test(rel)) continue;
+        // depth guard (in case of very deep trees)
+        if (rel.split("/").length > MAX_DEPTH) continue;
+        if (!isImagePath(node.path)) continue;
+        images.push({
+          name: node.path.split("/").pop(),
+          path: node.path,
+          rawUrl: rawUrlFor(node.path),
+        });
+      }
+
+      images.sort(function (a, b) {
+        return a.path.localeCompare(b.path, undefined, { numeric: true, sensitivity: "base" });
+      });
+
+      if (signal.aborted) return;
+
+      renderImages(images);
+
+      const folderLabel = folderPath ? "\"" + folderPath + "\"" : "repo root";
+      if (images.length === 0) {
+        setStatus(
+          "No images found under " + folderLabel + " on branch \"" + branch + "\" " +
+          "(scanned " + tree.length + " tree entries).",
+          false
+        );
+      } else {
+        setStatus(
+          images.length + " image" + (images.length === 1 ? "" : "s") +
+          " (recursive) under " + folderLabel + " on branch \"" + branch + "\""
+        );
+      }
+
+      refreshBtn.disabled = false;
+    } catch (err) {
+      if (err.name === "AbortError") return;
+      setStatus(err.message || String(err), true);
+      clearGrid(); repoInfo = null; refreshBtn.disabled = true;
+    } finally {
+      if (!signal.aborted) loadBtn.disabled = false;
+    }
+  }
+
+  // ---------- Events ----------
+  loadBtn.addEventListener("click", function () { loadGallery(urlEl.value, { push: true }); });
+  urlEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); loadGallery(urlEl.value, { push: true }); }
+  });
+  refreshBtn.addEventListener("click", function () {
+    if (repoInfo) {
+      const p = repoInfo.folderPath;
+      const url = "https://github.com/" + repoInfo.owner + "/" + repoInfo.repo +
+        "/tree/" + repoInfo.branch + (p ? "/" + p : "");
+      loadGallery(url, { push: false });
+    } else {
+      loadGallery(urlEl.value, { push: false });
+    }
+  });
+  window.addEventListener("popstate", function () {
+    const params = new URLSearchParams(location.search);
+    const u = params.get("url");
+    if (u) { urlEl.value = u; loadGallery(u, { push: false }); }
+  });
+
+  // ---------- Init ----------
+  (function init() {
+    const params = new URLSearchParams(location.search);
+    let initial = params.get("url") || params.get("repo") || params.get("folder") || "";
+    if (!initial && params.get("owner") && params.get("repo")) {
+      const owner = params.get("owner");
+      const repo = params.get("repo");
+      const path = params.get("path") || "";
+      const branch = params.get("branch");
+      if (branch) initial = "https://github.com/" + owner + "/" + repo + "/tree/" + branch + (path ? "/" + path : "");
+      else initial = owner + "/" + repo + (path ? "/" + path : "");
+    }
+    if (initial) {
+      urlEl.value = initial;
+      loadGallery(initial, { push: false });
+    } else {
+      setStatus("Paste a GitHub repo or folder URL, then press Load.");
+    }
+  })();
+})();
+</script>
+</body>
+</html>
